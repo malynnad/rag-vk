@@ -554,7 +554,7 @@ class _CatalogSectionState extends State<_CatalogSection> {
               children: [
                 Expanded(
                   child: const Text(
-                    '魔搭直链；下载即切换，不支持断点续传',
+                    '魔搭直链；下载即切换，支持断点续传 + SHA-256 校验',
                     style: TextStyle(fontSize: kFontBody, color: kInk),
                   ),
                 ),
@@ -602,6 +602,10 @@ class _CatalogSectionState extends State<_CatalogSection> {
     final downloaded = state.modelFiles.any(
       (f) => f.name.toLowerCase() == urlName,
     );
+    // 断点续传：中断后保留了 .part 时在该行提示已下体积，点云朵继续。
+    final partial = downloaded || state.downloadingUrl == m.url
+        ? 0
+        : state.partialBytesFor(m.url);
     return Container(
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: kRule, width: 1)),
@@ -626,6 +630,13 @@ class _CatalogSectionState extends State<_CatalogSection> {
                   '${formatBytes(m.sizeBytes)} · ${m.note}',
                   style: kMetaStyle.copyWith(fontFamily: 'monospace'),
                 ),
+                if (partial > 0) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '已下 ${formatBytes(partial)}，点云朵从断点续传',
+                    style: kMetaStyle.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
               ],
             ),
           ),
@@ -695,7 +706,7 @@ class _CatalogSectionState extends State<_CatalogSection> {
                       } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('下载失败（可重试或手动导入）: $e')),
+                            SnackBar(content: Text('下载失败（重试会从断点续传，也可手动导入）: $e')),
                           );
                         }
                       }

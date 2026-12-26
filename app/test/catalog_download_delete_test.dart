@@ -129,9 +129,9 @@ void main() {
 
       await tester.pumpWidget(wrap(state));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('魔搭直链；下载即切换，不支持断点续传'));
+      await tester.ensureVisible(find.text('魔搭直链；下载即切换，支持断点续传 + SHA-256 校验'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('魔搭直链；下载即切换，不支持断点续传'));
+      await tester.tap(find.text('魔搭直链；下载即切换，支持断点续传 + SHA-256 校验'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(CircularProgressIndicator));
       await tester.pumpAndSettle();
@@ -139,6 +139,32 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(find.text('40%'), findsOneWidget);
       expect(find.byIcon(CupertinoIcons.trash), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('中断保留 .part：目录行提示已下体积并可续传', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('partial_ui');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final state = await buildState(dir);
+      final chat9b = modelCatalog.firstWhere(
+        (m) => m.isChat && m.label.contains('9B'),
+      );
+      File(p.join(dir.path, '${p.basename(chat9b.url)}.part'))
+          .writeAsBytesSync(List<int>.filled(2048, 0));
+
+      await tester.pumpWidget(wrap(state));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.text('魔搭直链；下载即切换，支持断点续传 + SHA-256 校验'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('魔搭直链；下载即切换，支持断点续传 + SHA-256 校验'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('点云朵从断点续传'), findsOneWidget);
+      expect(find.textContaining('已下 2 KB'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -152,9 +178,9 @@ void main() {
 
       await tester.pumpWidget(wrap(state));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('魔搭直链；下载即切换，不支持断点续传'));
+      await tester.ensureVisible(find.text('魔搭直链；下载即切换，支持断点续传 + SHA-256 校验'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('魔搭直链；下载即切换，不支持断点续传'));
+      await tester.tap(find.text('魔搭直链；下载即切换，支持断点续传 + SHA-256 校验'));
       await tester.pumpAndSettle();
 
       expect(find.text('Qwen3-4B-Q4_K_M.gguf'), findsOneWidget);

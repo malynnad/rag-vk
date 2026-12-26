@@ -314,8 +314,9 @@ class ModelPrepPage extends StatelessWidget {
       await state.downloadModel(isChat: isChat);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('下载失败（可重试或手动导入）: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('下载失败（重试会从断点续传，也可手动导入）: $e')),
+        );
       }
     }
   }

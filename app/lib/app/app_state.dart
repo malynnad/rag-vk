@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../rag/cloud_gateway.dart';
 import '../rag/composite_gateway.dart';
+import '../rag/model_catalog.dart';
+import '../rag/model_downloader.dart';
 import '../rag/model_gateway.dart';
 import '../rag/models.dart';
 import '../rag/nobodywho_gateway.dart';
@@ -95,7 +97,7 @@ class AppState extends ChangeNotifier {
   set debugSecretStore(SecretStore store) => _secretStore = store;
 
   /// US-1 下载源：魔搭（ModelScope）直链（2026-12-25 复核支持 Range/206，
-  /// 替代不稳定的 hf-mirror）；nobodywho 内置下载器。
+  /// 替代不稳定的 hf-mirror）；下载走 [ModelDownloader]（Range 续传 + SHA-256）。
   static const chatModelUrl =
       'https://www.modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/resolve/master/Qwen3.5-9B-Q4_K_M.gguf';
   static const embedModelUrl =
@@ -205,8 +207,13 @@ class AppState extends ChangeNotifier {
         }
       }
     }
-    for (final (path, size) in nw.getCachedModels()) {
-      found[path] = size.toInt();
+    // 原生缓存扫描在纯 Dart 测试环境不可用；失败时不阻塞本地目录扫描结果。
+    try {
+      for (final (path, size) in nw.getCachedModels()) {
+        found[path] = size.toInt();
+      }
+    } catch (_) {
+      // 忽略：宿主测试无 nobodywho 原生库。
     }
     modelFiles
       ..clear()
@@ -266,26 +273,56 @@ class AppState extends ChangeNotifier {
     if (_supportDir.isNotEmpty) unawaited(settings.save(_supportDir));
   }
 
-  /// US-1：内置下载（带进度回调；nobodywho 不支持续传，失败可重试）。
-  /// [url] 缺省为默认模型；候选目录下载传入指定 URL（v2 P2）。
+  /// US-1：模型下载（断点续传 + SHA-256 校验，见 [ModelDownloader]）。
+  /// - 未完成内容写入 `<模型目录>/<文件名>.part`；中断 / 重启后重试自动续传；
+  /// - 校验通过才改名入库并切换为当前模型；[url] 缺省为默认 9B / 嵌入 0.6B。
   Future<void> downloadModel({required bool isChat, String? url}) async {
+    if (downloadProgress != null) {
+      throw const ModelDownloadException('已有模型正在下载，请等待完成');
+    }
     final target = url ?? (isChat ? chatModelUrl : embedModelUrl);
+    final item = _catalogForUrl(target);
+    if (item == null) {
+      throw ModelDownloadException('未知模型地址（目录里没有校验值），无法下载：$target');
+    }
+    final dest = p.join(modelsDirPath, p.basename(item.url));
+    Directory(modelsDirPath).createSync(recursive: true);
     downloadLabel = isChat ? '下载生成模型…' : '下载嵌入模型…';
     downloadProgress = 0;
     downloadingUrl = target;
     notifyListeners();
     try {
-      final path = await nw.downloadModel(
-        modelPath: target,
-        onDownloadProgress: (done, total) {
-          downloadProgress = total > 0 ? done / total : 0;
+      final downloader = ModelDownloader(
+        clientFactory: debugDownloadClientFactory,
+        maxAttempts: debugDownloadMaxAttempts ?? 4,
+        retryDelay: debugDownloadRetryDelay ?? const Duration(seconds: 1),
+      );
+      await downloader.download(
+        url: item.url,
+        destPath: dest,
+        expectedSha256: item.sha256,
+        expectedSize: item.sizeBytes,
+        onProgress: (done, total) {
+          final next = total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
+          final prev = downloadProgress;
+          // 节流：变化 ≥0.1% 或到达 100% 才通知 UI；避免 5GB 下载高频重建。
+          if (prev == null ||
+              (next - prev).abs() >= 0.001 ||
+              next >= 1.0) {
+            downloadProgress = next;
+            notifyListeners();
+          }
+        },
+        onVerifying: () {
+          downloadLabel = '校验 SHA-256…';
+          downloadProgress = 1;
           notifyListeners();
         },
       );
       if (isChat) {
-        settings.chatModelPath = path;
+        settings.chatModelPath = dest;
       } else {
-        settings.embedModelPath = path;
+        settings.embedModelPath = dest;
       }
       await settings.save(_supportDir);
       await rescanModels();
@@ -298,6 +335,35 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  CatalogModel? _catalogForUrl(String url) {
+    for (final m in debugDownloadCatalog ?? modelCatalog) {
+      if (m.url == url) return m;
+    }
+    return null;
+  }
+
+  /// 断点续传：该候选 URL 的 `.part` 已下字节数（0 = 无断点）；供 UI 提示可续传。
+  int partialBytesFor(String url) {
+    if (modelsDirPath.isEmpty) return 0;
+    final part = File(
+      p.join(modelsDirPath, '${p.basename(Uri.parse(url).path)}.part'),
+    );
+    return part.existsSync() ? part.lengthSync() : 0;
+  }
+
+  /// 测试接缝：模型下载器注入（本地 HTTP 服务、假目录、零重试延迟）。
+  @visibleForTesting
+  HttpClient Function()? debugDownloadClientFactory;
+
+  @visibleForTesting
+  int? debugDownloadMaxAttempts;
+
+  @visibleForTesting
+  Duration? debugDownloadRetryDelay;
+
+  @visibleForTesting
+  List<CatalogModel>? debugDownloadCatalog;
 
   /// v2 删除已下载模型：删文件 + 重扫（nobodywho 无 delete API，但缓存返回
   /// 绝对路径，删后重扫即消失）。安全闸：活跃生成/嵌入模型与下载中文件禁删。

@@ -16,6 +16,12 @@
 - API Key 只保存在系统安全存储（Android Keystore），不写入 `settings.json`。
 - 云端每轮回答会显示本轮 token 与估算费用；设置页显示今日 / 累计估算，价格表集中维护在 `lib/rag/pricing.dart`。
 
+## 模型下载（断点续传 + SHA-256）
+
+- 候选目录（`lib/rag/model_catalog.dart`）每个模型带 `sizeBytes` 与 `sha256`（魔搭 files API 核对）；`lib/rag/model_downloader.dart` 负责下载：HTTP Range 续传、手动跟随 302、网络/超时/5xx 指数退避重试、流式 SHA-256 校验（`crypto` 包）。
+- 未完成内容写 `<模型目录>/<文件名>.part`；中断或进程被杀后保留，下次点下载自动续传。校验通过才改名为 `.gguf` 并切换为当前模型；哈希不符或大小不符拒绝入库。服务器忽略 Range 返回 200 时自动从头重下。
+- 设置页候选行在存在 `.part` 时显示「已下 X，点云朵从断点续传」；当前未做磁盘/内存预检、后台前台服务与主动暂停。
+
 ## 构建与测试
 
 ```bash

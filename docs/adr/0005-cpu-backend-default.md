@@ -27,7 +27,7 @@
 ## 已知限制（v1 接受，后续观察）
 
 - 每次 ask/encode 有约 3 s 固定开销（首 token 3.2–3.8 s 不随 warmup 消失）；RAG 长提示的 prompt 处理速度待冒烟实测，过慢则降 topK/上下文或换 4B。
-- nobodywho `downloadModel` 有进度回调但**不支持续传**；US-1 以进度条 + 失败重试 + 手动导入兜底，续传缺口如实告知。
+- nobodywho `downloadModel` 有进度回调但**不支持续传**；US-1 以进度条 + 失败重试 + 手动导入兜底，续传缺口如实告知。（2026-12-26 已改用自研 `ModelDownloader`：HTTP Range 续传 + SHA-256 校验；见方向 A / app/README.md。）
 - 摄取队列在 App 前台运行（解析走 compute isolate，UI 不卡）；未做前台服务通知，退后台长时间摄取可能被系统杀——几百份文档的 overnight 场景建议保持前台/充电。
 ## 修订一（2026-12-25 实测：Vulkan 在 RAG 长提示下反超）
 
