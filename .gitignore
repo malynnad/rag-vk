@@ -1,9 +1,0 @@
-# macOS
-.DS_Store
-
-# 本地缓存（含 138MB nobodywho 原生库副本）与工作区记忆
-.cache/
-.workbuddy/
-
-# 本地术语表（个人工作约定，上线仓库保留在本地）
-/CONTEXT.md
